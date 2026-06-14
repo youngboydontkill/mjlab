@@ -435,6 +435,78 @@ env.close()
   python -m mjlab.scripts.play Mjlab-Velocity-Rough-Kuavo-S54 \
       --checkpoint-file logs/rsl_rl/<experiment_name>/<run_dir>/model_<step>.pt
 
+# ONNX导出
+● mjlab 有内置的 ONNX 导出功能，训练过程中会自动导出，也可以手动导出。
+
+  自动导出
+
+  训练时每次保存 checkpoint（S54 默认每 300
+  次迭代），VelocityOnPolicyRunner.save() 会自动：
+
+  1. 保存 .pt checkpoint
+  2. 调用 export_policy_to_onnx() 导出 policy.onnx（opset 18）
+  3. 用 attach_metadata_to_onnx() 附加关节名、PD 增益、action_scale 等元数据
+  4. 上传到 WandB（如果启用）
+
+  ONNX 文件和 .pt 文件保存在同一目录：
+  logs/rsl_rl/kuavo_s54_velocity/<run_dir>/
+  ├── model_300.pt
+  ├── model_300.onnx      ← 自动生成
+  ├── model_600.pt
+  ├── model_600.onnx      ← 自动生成
+  └── ...
+
+  手动导出
+
+  如果想从已有的 .pt checkpoint 手动导出 ONNX，可以用以下 Python 脚本：
+
+  import torch
+  from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
+  from mjlab.envs import ManagerBasedRlEnv
+  from mjlab.rl import RslRlVecEnvWrapper
+
+  ## 配置
+  task_id = "Mjlab-Velocity-Rough-Kuavo-S54"
+  checkpoint_path = "logs/rsl_rl/kuavo_s54_velocity/<run_dir>/model_3000.pt"
+
+  ## 创建环境和 runner
+  env_cfg = load_env_cfg(task_id)
+  env_cfg.scene.num_envs = 1
+  env = ManagerBasedRlEnv(cfg=env_cfg, device="cuda:0")
+  rl_cfg = load_rl_cfg(task_id)
+  runner_cls = load_runner_cls(task_id)
+  runner = runner_cls(
+      env=RslRlVecEnvWrapper(env),
+      train_cfg=rl_cfg.__dict__,
+      device="cuda:0",
+  )
+
+  ## 加载 checkpoint
+  runner.load(checkpoint_path)
+
+  ## 导出 ONNX
+  export_dir = "/".join(checkpoint_path.rsplit("/", 1)[:-1])
+
+  核心代码位置
+
+  ┌───────────────────────────────┬───────────────────────────────────────┐
+  │             文件              │                 作用                  │
+  ├───────────────────────────────┼───────────────────────────────────────┤
+  │ rl/runner.py:34-58            │ export_policy_to_onnx() — 调用        │
+  │                               │ torch.onnx.export()                   │
+  ├───────────────────────────────┼───────────────────────────────────────┤
+  │ rl/exporter_utils.py          │ 元数据附加（关节名、PD参数、action_sc │
+  │                               │ ale）                                 │
+  ├───────────────────────────────┼───────────────────────────────────────┤
+  │ tasks/velocity/rl/runner.py:1 │ VelocityOnPolicyRunner.save() —       │
+  │ 4-27                          │ 训练时自动调用                        │
+  └───────────────────────────────┴───────────────────────────────────────┘
+  
+  关键实现就是通过 rsl-rl 的 .as_onnx() 方法获取 ONNX 兼容模型，然后用
+  torch.onnx.export() 以 opset 18 导出。
+
+
+
 
 # todo
 1. 碰撞当前velocity任务只考虑了足底碰撞，后续还要增加其他
