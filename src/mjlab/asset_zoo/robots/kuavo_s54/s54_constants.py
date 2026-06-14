@@ -180,6 +180,24 @@ FEET_ONLY_COLLISION = CollisionCfg(
     friction=(0.6,),
 )
 
+# Body parts collision for self-collision detection
+# All body collisions use contype=4, conaffinity=4 for self-collision
+BODY_PARTS_COLLISION = CollisionCfg(
+    geom_names_expr=(
+        r"^torso_collision$",
+        r"^waist_collision$",
+        r"^(left|right)_thigh_collision$",
+        r"^(left|right)_shank_collision$",
+        r"^(left|right)_upper_arm_collision$",
+        r"^(left|right)_forearm_collision$",
+    ),
+    contype=4,
+    conaffinity=4,
+    condim=3,
+    priority=1,
+    friction=(0.6,),
+)
+
 ##
 # Final config.
 ##
@@ -209,7 +227,7 @@ def get_s54_robot_cfg() -> EntityCfg:
     """Get a fresh S54 robot configuration instance."""
     return EntityCfg(
         init_state=STANDING_KEYFRAME,
-        collisions=(FEET_ONLY_COLLISION,),
+        collisions=(FEET_ONLY_COLLISION, BODY_PARTS_COLLISION),
         spec_fn=get_spec,
         articulation=S54_ARTICULATION,
     )

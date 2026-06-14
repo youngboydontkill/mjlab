@@ -8,7 +8,8 @@ from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.event_manager import EventTermCfg
-# from mjlab.managers.termination_manager import TerminationTermCfg
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.sensor import (
   ContactMatch,
   ContactSensorCfg,
@@ -73,15 +74,28 @@ def kuavo_s54_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   )
   cfg.scene.sensors = (cfg.scene.sensors or ()) + (feet_ground_cfg,)
 
-  # body_ground_cfg = ContactSensorCfg(
-  #   name="body_ground_contact",
-  #   primary=ContactMatch(mode="subtree", pattern=r"^waist_yaw_link$", entity="robot"),
-  #   secondary=ContactMatch(mode="body", pattern="terrain"),
-  #   fields=("found", "force"),
-  #   reduce="netforce",
-  #   num_slots=1,
-  # )
-  # cfg.scene.sensors += (body_ground_cfg,)
+  # Self-collision detection sensor
+  body_self_collision_cfg = ContactSensorCfg(
+    name="body_self_collision",
+    primary=ContactMatch(mode="subtree", pattern="waist_yaw", entity="robot"),
+    secondary=ContactMatch(mode="subtree", pattern="waist_yaw", entity="robot"),
+    fields=("found", "force"),
+    reduce="none",
+    num_slots=1,
+    history_length=4,
+  )
+  cfg.scene.sensors += (body_self_collision_cfg,)
+
+  # Body-ground contact sensor for termination when torso falls
+  body_ground_cfg = ContactSensorCfg(
+    name="body_ground_contact",
+    primary=ContactMatch(mode="subtree", pattern=r"^waist_yaw$", entity="robot"),
+    secondary=ContactMatch(mode="body", pattern="terrain"),
+    fields=("found", "force"),
+    reduce="netforce",
+    num_slots=1,
+  )
+  cfg.scene.sensors += (body_ground_cfg,)
 
   if cfg.scene.terrain is not None and cfg.scene.terrain.terrain_generator is not None:
     cfg.scene.terrain.terrain_generator.curriculum = True
@@ -151,14 +165,22 @@ def kuavo_s54_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.rewards["angular_momentum"].weight = 0.0  # root_angmom sensor unavailable
   cfg.rewards["air_time"].weight = 0.0
 
+  # Self-collision penalty
+  cfg.rewards["self_collisions"] = RewardTermCfg(
+    func=mdp.self_collision_cost,
+    params={"sensor_name": "body_self_collision", "force_threshold": 10.0},
+    weight=-1.0,
+  )
+
   # Terminate when torso (waist_yaw_link subtree) hits the ground.
-  # cfg.terminations["illegal_contact"] = TerminationTermCfg(
-  #   func=mdp.illegal_contact,
-  #   params={
-  #     "sensor_name": "body_ground_contact",
-  #     "force_threshold": 10.0,
-  #   },
-  # )
+  cfg.terminations["illegal_contact"] = TerminationTermCfg(
+    func=mdp.illegal_contact,
+    params={
+      "sensor_name": "body_ground_contact",
+      "force_threshold": 10.0,
+    },
+  )
+
 
   # Play mode overrides.
   if play:
